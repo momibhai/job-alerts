@@ -7,14 +7,12 @@ const secret = [(s.match(/^const SELF = ['"]?([^'";]+)/m) || [])[1], (s.match(/^
 if (!secret[0] || !secret[1]) throw new Error('SELF or NTFY_TOPIC not found');
 r(/^const SELF = .*$/m, "const ENV = process.env || {};\nconst SELF = ENV.SELF || '';");
 r(/^const NTFY_TOPIC = .*$/m, "const NTFY_TOPIC = ENV.NTFY_TOPIC || '';                     // empty on the server: WhatsApp only, the GitHub half rings");
-r('const DIR = __dirname;', "const DIR = __dirname;\n// all = everything; public = forums, job boards, LinkedIn Jobs (no login); social = LinkedIn + Facebook posts (needs logins)\nconst PART = (process.env || {}).WATCH_PART || 'public';");
+r("PART = PART || 'all';", "PART = PART || 'public';");
 r('const buzz = () => exec(', "const buzz = () => process.platform === 'win32' && exec(");
 r('function keepAwake() {\n', "function keepAwake() {\n  if (process.platform !== 'win32') return;\n");
 r('async function ring(title, message, click, quiet) {\n', 'async function ring(title, message, click, quiet) {\n  if (!NTFY_TOPIC) return true;\n');
 r('async function beat() {\n', 'async function beat() {\n  if (!NTFY_TOPIC) return;\n');
 r('  log(`group "${WA_GROUP}" not found, using self chat`);\n', '  if (!SELF) throw new Error(`group "${WA_GROUP}" not found`);\n  log(`group "${WA_GROUP}" not found, using self chat`);\n');
-r('const hits = [...await scan(seen, first), ...await scanLinkedIn(seen), ...await scanSocial(seen), ...await scanBoards(seen)];',
-  "const pub = PART !== 'social', soc = PART !== 'public';\n      const hits = [...(pub ? await scan(seen, first) : []), ...(pub ? await scanLinkedIn(seen) : []), ...(soc ? await scanSocial(seen) : []), ...(pub ? await scanBoards(seen) : [])];");
 r("  watchdog();\n  keepAwake();\n", `  if (process.argv[2] === 'qr') {            // server without a screen: the WhatsApp QR is drawn in the terminal
     const qr = require('qrcode-terminal');
     await openWA(true);

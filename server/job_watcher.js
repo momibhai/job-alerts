@@ -10,8 +10,10 @@ const { chromium } = require('playwright');
 const ENV = process.env || {};
 const SELF = ENV.SELF || '';
 const DIR = __dirname;
-// all = everything; public = forums, job boards, LinkedIn Jobs (no login); social = LinkedIn + Facebook posts (needs logins)
-const PART = (process.env || {}).WATCH_PART || 'public';
+// Which half runs here: all; public = forums, job boards, LinkedIn Jobs (server); social = LinkedIn + Facebook posts (laptop). Laptop setting: leads/watch_part.txt
+let PART = (process.env || {}).WATCH_PART || '';
+if (!PART) { try { PART = fs.readFileSync(path.join(DIR, 'leads', 'watch_part.txt'), 'utf8').trim(); } catch {} }
+PART = PART || 'public';
 const SEEN_FILE = path.join(DIR, 'leads', 'watcher_seen.json');
 const LOG_FILE = path.join(DIR, 'leads', 'job_alerts_log.md');
 const STATUS_FILE = path.join(DIR, 'leads', 'watcher_status.json');
@@ -677,7 +679,7 @@ async function main() {
   let seen = loadSeen();
   const firstRun = !seen;
   seen = seen || new Set();
-  log(`started${firstRun ? ' (first run)' : ''}`);
+  log(`started${firstRun ? ' (first run)' : ''}${PART === 'all' ? '' : `, part: ${PART}`}`);
   // Tell Ali on WhatsApp that it is running (once per start), then a daily "still alive" note.
   const day = () => new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' });
   const hourPK = () => Number(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Karachi', hour: '2-digit', hour12: false }));
