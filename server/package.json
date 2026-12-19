@@ -1,0 +1,7 @@
+{
+  "name": "job-watcher",
+  "version": "1.0.0",
+  "private": true,
+  "main": "job_watcher.js",
+  "dependencies": { "playwright": "1.64.1", "qrcode-terminal": "0.12.0" }
+}

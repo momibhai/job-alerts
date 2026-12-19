@@ -1,0 +1,25 @@
+[Unit]
+Description=Ali job watcher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=jobwatch
+WorkingDirectory=/opt/job-watcher
+Environment=WATCH_PART=public
+ExecStart=/usr/bin/env node /opt/job-watcher/job_watcher.js
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/job-watcher
+InaccessiblePaths=/root /var/www
+PrivateTmp=true
+Restart=always
+RestartSec=15
+# Limits, so that n8n, the Ausgaroo website and the dashboard always keep their share of the server
+MemoryMax=2G
+CPUQuota=60%
+Nice=15
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

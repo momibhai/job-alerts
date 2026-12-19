@@ -1,0 +1,7 @@
+[Unit]
+Description=Job watcher: take new code from GitHub
+
+[Service]
+Type=oneshot
+User=jobwatch
+ExecStart=/bin/bash /opt/job-watcher/update.sh
