@@ -318,6 +318,16 @@ const fbRotateUrl = () => {
   const all = [...groups.map((g) => `${g.url.replace(/\/$/, '')}/?sorting_setting=CHRONOLOGICAL`), ...FB_SEARCHES.map((q) => `https://www.facebook.com/search/posts/?q=${encodeURIComponent(q)}&filters=${FB_RECENT}`)];
   return all[fbIdx++ % all.length];
 };
+// A site that asked for a security check or logged us out stays off, also after a restart, until Ali has logged in again himself.
+const STOP_FILE = path.join(DIR, 'leads', 'social_stop.json');
+const stopped = () => { try { return JSON.parse(fs.readFileSync(STOP_FILE, 'utf8')); } catch { return {}; } };
+async function stopSite(pf, why) {
+  const s = stopped(); if (s[pf]) return;
+  s[pf] = `${new Date().toISOString()} ${why}`; fs.writeFileSync(STOP_FILE, JSON.stringify(s));
+  const site = pf === 'li' ? 'LinkedIn' : 'Facebook';
+  log(`${site} STOPPED on this computer: ${why}`);
+  try { await sendSelf(`🛑 ${site} ki scanning server par rok di gayi hai (${why}). Account safe rakhne ke liye yeh khud dobara shuru nahi hogi. Apne phone ya browser mein ${site} khol kar dekh lein, phir Claude ko batayein.`); } catch (e) { log(`stop message failed: ${e.message.split('\n')[0]}`); }
+}
 const SOCIAL_SOURCES = [
   { pf: 'li', name: 'LinkedIn hiring search', url: liSearchUrl },
   { pf: 'fb', name: 'Facebook groups feed', url: () => 'https://www.facebook.com/groups/feed/' },
@@ -347,11 +357,12 @@ const emptyLogged = {};
 const BLOCK_TEXT = /unusual activity|security check|temporarily (blocked|restricted)|you'?re temporarily|verify (it'?s|you are) (you|human)|we limit how often|suspicious activity|confirm (it'?s|that it'?s) you|let'?s do a quick security check/i;
 async function scanSocial(seen) {
   if (Date.now() < socialNext) return [];
-  socialNext = Date.now() + 70000 + Math.random() * 40000;    // 70-110 s between visits, sites alternating: about one visit per site every 3 min. Do not go faster: it risks Ali's accounts
+  socialNext = Date.now() + (process.platform === 'win32' ? 70000 + Math.random() * 40000 : 180000 + Math.random() * 60000);   // server: 3 to 4 min between visits, so fewer page visits than on the laptop
+     // 70-110 s between visits, sites alternating: about one visit per site every 3 min. Do not go faster: it risks Ali's accounts
   for (let k = 0; k < SOCIAL_SOURCES.length; k++) {
     const src = SOCIAL_SOURCES[socialIdx++ % SOCIAL_SOURCES.length];
     const prof = src.pf === 'li' ? LI_PROFILE : FB_PROFILE;
-    if (paused[src.pf] > Date.now() || !fs.existsSync(prof)) continue;
+    if (paused[src.pf] > Date.now() || !fs.existsSync(prof) || stopped()[src.pf]) continue;
     return await visitSocial(src, prof, seen);
   }
   return [];
@@ -387,16 +398,18 @@ async function visitSocial(src, prof, seen) {
     await withProfile(prof, async (p) => {
       await p.goto(src.url(), { waitUntil: 'domcontentloaded', timeout: 45000 });
       const url = p.url();
-      if (/\/login|authwall|signup/.test(url)) { await warnLogin(site); return; }
+      const server = process.platform !== 'win32';
+      if (/\/login|authwall|signup/.test(url)) { if (server) await stopSite(src.pf, 'logout'); else await warnLogin(site); return; }
       await p.waitForTimeout(3500 + Math.random() * 2000);
       const body = (await p.locator('body').innerText().catch(() => '')).slice(0, 4000);
       if (/checkpoint|challenge|captcha/.test(url) || BLOCK_TEXT.test(body)) {
+        if (server) { await stopSite(src.pf, 'security check'); return; }
         paused[src.pf] = Date.now() + 6 * 3600000;
         log(`${site} SECURITY CHECK seen: pausing ${site} for 6 hours to keep the account safe`);
         await ring(`${site} ne security check maanga`, `Account safe rakhne ke liye watcher ne ${site} ki checking 6 ghante ke liye rok di hai. Browser mein ${site} khol kar check kar lein.`);
         return;
       }
-      if (LOGIN_WALL.test(body)) { await warnLogin(site); return; }
+      if (LOGIN_WALL.test(body)) { if (server) await stopSite(src.pf, 'logout'); else await warnLogin(site); return; }
       const got = new Map();                                   // both sites drop cards while scrolling, so read after every scroll
       await p.mouse.move(600, 500);
       const rounds = src.pf === 'li' ? 7 : 4;                  // LinkedIn has the most posts: read deeper, without more visits
@@ -710,7 +723,7 @@ async function main() {
       const gapH = st.lastCheck ? (Date.now() - st.lastCheck) / 3600000 : 0;
       MAX_AGE = Math.min(72, 6 + gapH);
       if (gapH > 1) log(`catching up after ${gapH.toFixed(1)} h offline`);
-      const pub = PART !== 'social', soc = PART !== 'public';
+      const pub = PART === 'all' || PART === 'public', soc = PART === 'all' || PART === 'social';   // none = nothing runs here
       const hits = [...(pub ? await scan(seen, first) : []), ...(pub ? await scanLinkedIn(seen) : []), ...(soc ? await scanSocial(seen) : []), ...(pub ? await scanBoards(seen) : [])];
       first = false;
       saveSeen(seen);

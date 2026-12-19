@@ -6,7 +6,6 @@ Wants=network-online.target
 [Service]
 User=jobwatch
 WorkingDirectory=/opt/job-watcher
-Environment=WATCH_PART=public
 ExecStart=/usr/bin/env node /opt/job-watcher/job_watcher.js
 NoNewPrivileges=true
 ProtectSystem=strict
