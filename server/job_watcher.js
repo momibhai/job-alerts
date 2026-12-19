@@ -251,7 +251,7 @@ function judgePost(raw, where = '') {
   return skip('remote not stated');
 }
 async function withProfile(dir, fn) {
-  const c = await chromium.launchPersistentContext(dir, { headless: true, viewport: { width: 1280, height: 1000 }, userAgent: UA });
+  const c = await chromium.launchPersistentContext(dir, { headless: true, viewport: { width: 1280, height: 1000 }, userAgent: UA, locale: 'en-US' });   // the security-check and login texts are recognised in English
   try { return await fn(c.pages()[0] || await c.newPage()); } finally { try { await c.close(); } catch {} }
 }
 async function scroll(p, times) { for (let i = 0; i < times; i++) { await p.mouse.wheel(0, 2200); await p.waitForTimeout(1500 + Math.random() * 1000); } }

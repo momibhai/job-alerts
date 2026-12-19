@@ -10,7 +10,7 @@ const tmp = path.join(__dirname, `.${pf}_login`), prof = path.join(__dirname, `.
 const PORT = 8899, W = 1100, H = 760, key = crypto.randomBytes(12).toString('hex');
 const KEYS = new Set(['Enter', 'Tab', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape', 'Home', 'End']);
 const PAGE = `<!doctype html><meta charset=utf-8><title>Server login</title><body style="margin:0;background:#222;color:#eee;font:15px sans-serif">
-<p style="margin:8px">Yeh server ka browser hai. Tasveer par click karein aur seedha type karein. <b id=m></b></p><img id=s width=${W} height=${H} style="display:block;cursor:crosshair" draggable=false>
+<p style="margin:8px">Yeh server ka browser hai. Tasveer par click karein aur seedha type karein. Huroof thori der se nazar aate hain. <b id=m></b></p><img id=s width=${W} height=${H} style="display:block;cursor:crosshair" draggable=false>
 <script>const s=document.getElementById('s'),m=document.getElementById('m');let q=Promise.resolve();
 const send=(e)=>{q=q.then(()=>fetch('ev',{method:'POST',body:JSON.stringify(e)})).catch(()=>{})};
 const at=(e)=>{const b=s.getBoundingClientRect();return{x:e.clientX-b.left,y:e.clientY-b.top}};
@@ -22,7 +22,7 @@ onpaste=(e)=>{e.preventDefault();send({t:'text',k:e.clipboardData.getData('text'
 (async()=>{for(;;){try{const r=await fetch('shot');if(r.status===204){m.textContent='Login ho gaya. Yeh tab band kar dein.';return}const u=URL.createObjectURL(await r.blob());const o=s.src;s.src=u;if(o)URL.revokeObjectURL(o)}catch{m.textContent='Connection ruk gaya.'}await new Promise(r=>setTimeout(r,500))}})()</script>`;
 (async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
-  const ctx = await chromium.launchPersistentContext(tmp, { headless: true, viewport: { width: W, height: H } });
+  const ctx = await chromium.launchPersistentContext(tmp, { headless: true, viewport: { width: W, height: H }, deviceScaleFactor: 1.5, locale: 'en-US' });   // English: other scripts have no font here
   const first = ctx.pages()[0] || await ctx.newPage();
   const cur = () => ctx.pages().at(-1) || first;                    // a popup, when there is one
   let done = false;
@@ -32,7 +32,7 @@ onpaste=(e)=>{e.preventDefault();send({t:'text',k:e.clipboardData.getData('text'
     try {
       if (what === '') { a.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); return a.end(PAGE); }
       if (done) { a.writeHead(204); return a.end(); }
-      if (what === 'shot') { const b = await cur().screenshot({ type: 'jpeg', quality: 70 }); a.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' }); return a.end(b); }
+      if (what === 'shot') { const b = await cur().screenshot({ type: 'jpeg', quality: 85 }); a.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' }); return a.end(b); }
       if (what === 'ev' && q.method === 'POST') {
         let d = ''; for await (const c of q) { d += c; if (d.length > 5000) throw new Error('too long'); }
         const e = JSON.parse(d), p = cur();

@@ -24,7 +24,7 @@ start)
   systemctl enable --now job-watcher.service job-watcher-update.timer
   systemctl --no-pager status job-watcher.service | head -12
   ;;
-login) [[ "${2:-}" =~ ^(li|fb)$ ]]; as "node login-screen.js $2" ;;
+login) [[ "${2:-}" =~ ^(li|fb)$ ]]; pkill -u jobwatch -f 'login-screen[.]js' || true; sleep 1; as "node login-screen.js $2" ;;
 part) [[ "${2:-}" =~ ^(public|all)$ ]]; printf '%s' "$2" > $D/leads/watch_part.txt; chown jobwatch: $D/leads/watch_part.txt; systemctl restart job-watcher; echo "part: $2" ;;
 qr) as 'node job_watcher.js qr' ;;
 *) echo "files | qr | start"; exit 1 ;;
