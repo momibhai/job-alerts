@@ -538,6 +538,7 @@ async function openChat() {
     throw e;
   }
   const search = page.locator('#side [contenteditable="true"], #side input[type="text"]').first();
+  await page.waitForTimeout(3000); await page.keyboard.press('Escape');   // closes a popup, if there is one
   await search.click(); await page.keyboard.press('Control+A'); await page.keyboard.insertText(WA_GROUP);
   await page.waitForTimeout(2500);
   const hit = page.locator(`#pane-side span[title="${WA_GROUP}"]`).first();
@@ -548,7 +549,13 @@ async function openChat() {
 }
 
 async function sendSelf(text) {
-  await openChat();
+  try { await openChat(); }
+  catch (e) {                                                     // right after a start WhatsApp still loads or shows a popup: look again once
+    if (e.message === 'LOGGED_OUT') throw e;
+    try { await page.screenshot({ path: path.join(DIR, 'leads', 'wa_error.png') }); } catch {}
+    await page.waitForTimeout(15000);
+    await openChat();
+  }
   const box = page.locator('#main footer [contenteditable="true"]');
   await box.waitFor({ timeout: 60000 });
   await page.waitForTimeout(1000);
@@ -693,7 +700,7 @@ async function main() {
       await ring('WhatsApp logout ho gaya', 'Job watcher WhatsApp par message nahi bhej pa raha. Laptop par: node job_watcher.js login, phir QR scan karein.');
     }
   };
-  try { await sendSelf('✅ Job watcher server par chalu ho gaya. n8n/Make/Retell forums har 1 se 2 minute, job boards har ghante check ho rahe hain. Kaam ki post milte hi yahan alert aayega aur phone par ring hogi.'); st.dailySent = day(); }
+  try { await sendSelf('✅ Job watcher server par chalu ho gaya. n8n/Make/Retell forums har 1 se 2 minute, job boards har ghante check ho rahe hain. Kaam ki post milte hi yahan alert aayega aur phone par ring hogi.'); st.dailySent = day(); log('start message sent on WhatsApp'); }
   catch (e) { log(`start message failed: ${e.message.split('\n')[0]}`); await waDown(e); }
   let dailyTry = 0, alertTry = 0;
   let first = firstRun;
