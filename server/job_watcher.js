@@ -514,7 +514,7 @@ async function scanBoards(seen) {
 const GMAIL_FILE = path.join(DIR, '.gmail');
 const GMAIL_LABEL = 'JobAlerts';
 const ACCOUNT_WARN = /restrict|suspend|disabled|locked|unusual activity|suspicious|temporarily (blocked|limited)|violat|community standards|appeal/i;
-let gmailLast = 0, gmailWarned = '';
+let gmailLast = 0, gmailWarned = '', gmailNpmAt = 0;
 function gmailLogin() {
   const env = process.env || {};
   const v = { GMAIL_USER: env.GMAIL_USER || '', GMAIL_APP_PASSWORD: env.GMAIL_APP_PASSWORD || '' };
@@ -551,7 +551,16 @@ async function scanGmail(seen) {
   if (!auth) return [];
   let ImapFlow, simpleParser;
   try { ({ ImapFlow } = require('imapflow')); ({ simpleParser } = require('mailparser')); }
-  catch { if (gmailWarned !== 'modules') { gmailWarned = 'modules'; log('Gmail reader off: run "npm install" (imapflow, mailparser missing)'); } return []; }
+  catch {                                                    // modules missing: install them once (only in this folder), try again next round
+    if (Date.now() - gmailNpmAt > 6 * 3600000) {
+      gmailNpmAt = Date.now();
+      const npm = fs.existsSync(path.join(path.dirname(process.execPath), 'npm')) ? path.join(path.dirname(process.execPath), 'npm') : 'npm';
+      log('Gmail reader: installing imapflow + mailparser (npm, only in this folder)');
+      exec(`"${npm}" install --no-audit --no-fund imapflow@2.15.1 mailparser@3.15.6`, { cwd: DIR, timeout: 600000, windowsHide: true, env: { ...process.env, npm_config_cache: path.join(DIR, '.npm') } },
+        (err) => log(err ? `Gmail reader: npm install failed: ${String(err.message).split('\n')[0]}` : 'Gmail reader: npm install done'));
+    }
+    return [];
+  }
   const client = new ImapFlow({ host: 'imap.gmail.com', port: 993, secure: true, auth, logger: false });
   client.on('error', () => {});
   const hits = [];
