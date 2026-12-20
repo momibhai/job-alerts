@@ -50,7 +50,7 @@ const SOCIAL_EVERY_MS = 60 * 1000;   // LinkedIn/Facebook posts: every 3 min (Al
 const LI_POST_QUERIES = ['hiring n8n', 'looking for AI automation freelancer', 'hiring gohighlevel remote', 'looking for voice AI agent developer', 'hiring AI automation specialist remote', 'hiring automation freelancer make zapier', 'need n8n expert'];   // short and specific: broad ones ("hiring AI automation") fill up with noise in 10 minutes, long OR ones find nothing
 const FB_SEARCHES = ['hiring n8n', 'hiring gohighlevel', 'looking for AI automation expert', 'hiring voice AI agent', 'need n8n developer', 'hiring AI automation remote'];
 const HIRE_POST = /hiring|we'?re looking for|we are looking for|looking for (an?|someone|a skilled|experienced)|need (an?|someone)|seeking (an?|experienced|ai|n8n|help)\b|job opening|open (role|position)|send (your |me )?(cv|resume)|dm me|apply (now|here|via|through)|budget/i;
-const SELF_PROMO = /open to work|open to (new |remote )+(positions|roles|opportunit)|if you'?re hiring|(seeking|looking for) (a |an |my |new |exciting )*(new )?(job|role|position|opportunit)|#opentowork|i'?m (an? )?(available|freelancer)|hire me|my services|available for (new )?(projects|work)|i build|i help (businesses|companies|agencies)|dm me for (a )?(free|quote)|book a call with me/i;
+const SELF_PROMO = /open to work|open to (new |remote )+(positions|roles|opportunit)|if you'?re hiring|(seeking|looking for) (a |an |my |new |exciting )*(new )?(job|role|position|opportunit)|#opentowork|i'?m (an? )?(available|freelancer)|hire me|my services|available for (new )?(projects|work)|\bi build\b|\bi help (businesses|companies|agencies)|dm me for (a )?(free|quote)|book a call with me/i;
 const REMOTE = /\bremote\b|work from (home|anywhere)|\bwfh\b|anywhere in the world|worldwide|fully distributed|freelance|contract(or)?\b|project[- ]based|part[- ]time/i;
 const ONSITE = /on-?site|in[- ]office|hybrid|relocat|must be (based|located) in/i;
 const LANDS = "(us|usa|u\\.s\\.a?|united states|uk|united kingdom|canada|india|ireland|europe|eu|poland|germany|latam|latin america|philippines|australia|brazil|mexico|nigeria|egypt)";
@@ -65,7 +65,7 @@ const SOURCES = [
 ];
 
 const HIRE = /\bhir(e|ing)\b|looking for|\bneed(ed)?\b|wanted|seeking|freelanc|contract|paid project|budget/i;
-const FOR_HIRE = /\[for hire\]|\bfor hire\b|offering my|available for (work|projects)|i build|i help|seeking (remote )?(career|opportunit|work|job|role)|open to (work|opportunit)|looking for (work|a job|opportunit|clients)/i;
+const FOR_HIRE = /\[for hire\]|\bfor hire\b|offering my|available for (work|projects)|\bi build\b|\bi help\b|seeking (remote )?(career|opportunit|work|job|role)|open to (work|opportunit)|looking for (work|a job|opportunit|clients)/i;
 const OTHER_LANG = /(bahasa|spanish|español|german|deutsch|french|français|portuguese|italian|dutch|japanese|korean|chinese|mandarin|russian|turkish|polish|hebrew)\b[^.]{0,40}\b(fluent|native)|\b(fluent|native)[^.]{0,30}\b(bahasa|spanish|german|french|portuguese|italian|dutch|japanese|korean|chinese|mandarin|russian|turkish|polish|hebrew)|speak(s|ing)? (bahasa|spanish|german|french|portuguese|italian|dutch|japanese)/i;
 
 // Loud buzzer on the laptop: plays the Windows alarm sound 3 times.
@@ -197,20 +197,23 @@ const normPost = (t) => t.normalize('NFKC').replace(/[\u2018\u2019]/g, "'").repl
 const tagWords = (t) => t.replace(/#([\p{L}\p{N}_]+)/gu, (m, w) => ` ${w.replace(/([a-z])([A-Z])/g, '$1 $2')} `);
 const noTags = (t) => t.replace(/#[\p{L}\p{N}_]+/gu, ' ');
 const P_HIRE = /\b(we'?re|we are|i'?m|i am|now|is|are|currently|urgently|actively)\s+(now |currently |actively |urgently )?hiring\b|\bhiring\s*[:|!\-\u2013]|^\W*(urgent(ly)? )?hiring\b|\bhiring (an?|for|remote|freelance|experienced|n8n|ai|ghl|gohighlevel|automation)\b|looking (for|to hire|to connect with) (an? |someone|some |skilled|experienced|freelance|developer|expert|n8n|ai |ghl|gohighlevel|automation|people who|talented|\d)|\bneed(ed)? (an? |someone|n8n|ghl|gohighlevel|ai |automation)|\b(developer|specialist|expert|engineer|freelancer|builder)s? (needed|wanted|required)|seeking (an? |experienced|ai |n8n|help)|job (opening|alert)|open (role|position)|vacanc(y|ies)|(send|share|email|drop|submit) (us |me )?(your )?(updated |latest )?(cv|resume)\b|talent pool|paid (project|opportunity|gig)|\b(developer|engineer|expert|specialist)s?\b[^.!?]{0,40} (is|are) (required|needed)\b/i;
-const P_NOT_HIRE = /if you'?re hiring|before (you )?hir(e|ing)|when hiring|stop hiring|instead of hiring|don'?t hire|without hiring|\bneed (an?|someone|help)[^.,?!]{0,80}\?/i;
-const P_SKILL = new RegExp(LI_SKILL.source + '|\\bai (&|and|\\/) ?ml (developer|engineer)|\\b(gen(erative)? ?)?ai (developer|engineer|expert|specialist|builder)|conversational ai|artificial intelligence (developer|engineer|expert|specialist)|\\bai (systems?|automations?|workflows?)\\b|voice automation|ai[- ]powered (workflow|system)', 'i');
+const P_NOT_HIRE = /hiring shouldn'?t|hiring [\w ]{3,30} or hiring\b|\bclient posts a job\b|if you'?re hiring|before (you )?hir(e|ing)|when hiring|stop hiring|instead of hiring|don'?t hire|without hiring|\bneed (an?|someone|help)[^.,?!]{0,80}\?/i;
+const P_SKILL = new RegExp(LI_SKILL.source + '|\\bai (&|and|\\/) ?ml (developer|engineer)|\\b(gen(erative)? ?)?ai (developer|engineer|expert|specialist|builder)|conversational ai|artificial intelligence (developer|engineer|expert|specialist)|\\bai (systems?|automations?|workflows?)\\b|\\bai, automation\\b|voice automation|ai[- ]powered (workflow|system)', 'i');
 const P_PROMO = /\bi'?ll build (it|your|you)|\bdo you need (an? |your )[^?]{0,80}\?|portfolio: ?\S+\.\w+|open to collaborations?|\bi help (businesses|companies|agencies|brands|clients|founders)|looking to connect with (digital |marketing )?(agencies|founders|business owners|clients)|\banyone needs?\b|free (audit|demo|consultation)|book a (free )?(call|demo|audit)|comment ["'](?!email sent|applied|done|interested)[\w ]+["']|i'?m (?!(currently |actively |now |also |still )?(looking|seeking|searching|hiring|trying|in need|after)\b)(an? )?([\w&-]+ ){0,4}(specialist|developer|engineer|freelancer|expert) (with|who|helping|offering|available)/i;
-const P_NOISE = /(marketing|digital|project) (project )?manager|(client|customer) success|senior (ml|machine learning|data)|computer vision|\btrainers?\b|\bteacher|finance operations/i;
+const P_NOISE = /(marketing|digital|project) (project )?manager|(client|customer) success|senior (ml|machine learning|data)|ai[- ]powered website developer|website development project|computer vision|\btrainers?\b|\bteacher|finance operations/i;
 const P_ROLE = /(marketing|growth|seo|content) (operations|ops|lead|strategist|director)\b/i;   // tested on the role words only: marketing jobs that just mention n8n/GHL
 // "We're hiring freelancers ... Opportunities in: WhatsApp Automation ...": the skill stands in a list further down.
 const P_LIST = new RegExp(`\\b(opportunities|roles|positions|openings)( available)?( in)?\\s*:[^.!?]{0,60}(${LI_SKILL.source})`, 'i');
+const P_SENIOR = /(automation|n8n|gohighlevel|ghl|ai agents?) (specialist|engineer|developer|expert)\s*[-\u2013\u2014:|(]+\s*\d\+? ?(-\s?\d )?(years|yrs)/i;
+// Messenger windows open on the Facebook page are Ali's private chats: never judged, never stored.
+const P_CHAT = /\bEnter, Message sent\b|^\W*you (sent|replied to)\b/i;
 const P_VISA = /\b(H-?1B|W-?2|C2C|OPT|EAD|USC)\b/;             // US visa words, capitals only
-const P_PROJECT = /phase (1|one)\b|project (overview|scope|details|based)|paid (project|gig|opportunity)|one[- ]time|fixed[- ](price|budget)|freelanc|\b(build|create|develop|set ?up) (a|an|me|my|our|phase)\b|milestone|send (me )?(a |your )?quote|for my (business|company|store|shop|clinic|agency)/i;
+const P_PROJECT = /phase (1|one)\b|project (overview|scope|details|based)|paid (project|gig|opportunity)|one[- ]time|fixed[- ](price|budget)|hourly rate|(multiple|several) ongoing projects|freelanc|\b(build|create|develop|set ?up) (a|an|me|my|our|phase)\b|milestone|send (me )?(a |your )?quote|for my (business|company|store|shop|clinic|agency)/i;
 const P_OFFICE = /on-?site|in[- ]?office|hybrid|relocat|full[- ]?time|salary|\blpa\b|\blocation\s*[:\-]|walk[- ]?in|job type/i;
 // Country limits written without "only": "Fully remote UK", "candidates located in Mexico".
 const P_LAND2 = new RegExp(`\\bremote\\s+(in |within |across )?(the )?${LANDS}\\b(?!\\s*(eastern|central|pacific|est|time|hours|business|shift|clients?|compan|agency|based client))|\\bremote\\b[^.]{0,25}[|\\u2013-]\\s*(usa|uk|us)\\b|united states (or|and) (the )?united kingdom|(candidates?|applicants?)[^.]{0,30}\\b(located|based|residing|living) in\\b`, 'i');
 // Posts that talk about hiring but are not a job: tutorials, certificates, staffing firms, networking, job seekers.
-const P_CONTENT = /\b(a|one|this) [\w ]{0,20}(listing|company|startup|post) (is|was) (hiring|looking)|here(?:'?s| is) how\b|cheat ?sheet|save this post|follow (me )?for more|interview questions|key points:|successfully (completed|earned)|officially earned|bench resources|staffing (partner|solutions)|recruitment partner|expanding my (circle|network)|i'?d like to meet you|my (friend|brother|sister)\b[^.]{0,80}(looking|pursuing)|actively (looking|searching) for (an? )?(internship|job|full|new|opportunit|role)|aspiring (ai|automation|developer)|honest feedback|beta testers?\b/i;
+const P_CONTENT = /\bi'?ve been freelancing (as|for|since)\b|\bi built an? [^.!?]{3,80}\.? here'?s what it does|\b(a|one|this) [\w ]{0,20}(listing|company|startup|post) (is|was) (hiring|looking)|here(?:'?s| is) how\b|cheat ?sheet|save this post|follow (me )?for more|interview questions|key points:|successfully (completed|earned)|officially earned|bench resources|staffing (partner|solutions)|recruitment partner|expanding my (circle|network)|i'?d like to meet you|my (friend|brother|sister)\b[^.]{0,80}(looking|pursuing)|actively (looking|searching) for (an? )?(internship|job|full|new|opportunit|role)|aspiring (ai|automation|developer)|honest feedback|beta testers?\b/i;
 const P_CITY = /\blocation\s*[:\-]\s*(?!remote|anywhere|worldwide|wfh|work from)|work location|sector \d/i;
 const AUDIT_FILE = path.join(DIR, 'leads', 'post_audit.jsonl');   // every AI-automation post that was read, with the decision: the review learns from it
 function audit(why, text, where) {
@@ -223,6 +226,7 @@ function audit(why, text, where) {
 // Returns null (not for Ali) or the alert. tier: remote = sure, project = freelance work, check = hiring but remote not written (quiet, no ring).
 function judgePost(raw, where = '') {
   const full = normPost(raw), body = noTags(full).replace(/\b(engineer|developer|expert|specialist|freelancer)( or |\s?\/\s?)interns?\b/gi, '$1'), head = body.slice(0, 250);
+  if (P_CHAT.test(full)) return null;
   const no = (why) => { if (P_SKILL.test(body) && (P_HIRE.test(body) || /hiring|freelanc|project/i.test(full))) audit(why, full, where); return null; };
   const skip = (why) => { if (where) log(`skipped (${why}): ${full.slice(0, 120)} | ${where}`); return no(why); };
   const bot = full.match(/^#?hiring (.{3,100}?) Apply here/i);       // job-board bots: the title alone decides
@@ -237,7 +241,9 @@ function judgePost(raw, where = '') {
   if (SELF_PROMO.test(body.slice(0, 300)) || P_PROMO.test(body)) return no('self-promotion');
   if (isRed(body)) return no('red flag');
   if (OTHER_LANG.test(body)) return no('other language');
-  if (POST_NOISE.test(body)) return no('noise (intern, sales, unpaid...)');
+  // "AI cold caller" is a voice agent to build, and an intern role beside an experienced automation role is no reason to drop the post
+  const noiseBody = body.replace(/\b(ai|automated)[- ](powered )?(cold callers?|appointment setters?)\b/gi, ' ').replace(P_SENIOR.test(body) ? /\binterns?(hip)?s?\b/gi : /$^/, ' ');
+  if (POST_NOISE.test(noiseBody)) return no('noise (intern, sales, unpaid...)');
   const role = (body.match(/(?:hiring|looking for)[^.!?|]{0,60}/i) || [''])[0];
   if (LI_NOISE.test(role) || P_ROLE.test(role) || P_NOISE.test(head)) return no('other role');      // the role itself is not Ali's kind of work
   if (POST_RESTRICT.test(body) || POST_RESTRICT.test(where.split(' | ')[0]) || P_LAND2.test(body) || JOB_RESTRICT.test(body) || P_VISA.test(full)) return skip('country restricted');
@@ -310,7 +316,7 @@ function FB_EXTRACT() {
     const text = msg ? clean(msg.innerText) : (i > -1 && i < 200 ? all.slice(i + 3) : all);   // without group name, author and comments
     const author = all.split(' · ')[0].slice(0, 80);
     return { id: post || `${author}|${text.slice(0, 90)}`, text: text.slice(0, 5000), author, when: '', link: post || group };
-  }).filter((x) => x.text.length > 40);
+  }).filter((x) => x.text.length > 40 && !/\bEnter, Message sent\b|^\W*you (sent|replied to)\b/i.test(`${x.text}`) && !/\bEnter, Message sent\b|^\W*you (sent|replied to)\b/i.test(x.author));   // not Ali's open Messenger chats
 }
 const liSearchUrl = () => `https://www.linkedin.com/search/results/content/?keywords=${encodeURIComponent(LI_POST_QUERIES[liQ++ % LI_POST_QUERIES.length])}&datePosted=%22past-24h%22&sortBy=%22date_posted%22`;
 const fbRotateUrl = () => {
@@ -438,12 +444,15 @@ async function visitSocial(src, prof, seen) {
         if (src.pf === 'fb' && fbOld(po.link, seen)) { audit('old Facebook post', normPost(po.text), `${po.author} | ${po.link}`); continue; }
         const j = judgePost(po.text, `${po.author} | ${po.link || src.name}`);
         if (!j) continue;
+        const same = 'txt:' + normPost(po.text).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 160);   // the same post seen again under another link
+        if (seen.has(same)) { audit('same text already sent', normPost(po.text), `${po.author} | ${po.link}`); continue; }
         if (src.pf === 'fb') {                                 // Facebook brings old posts back after a comment: check the real date
           const at = /\/posts\/\d+/.test(po.link) ? await fbDate(p, po.link) : 0;
           if (at && Date.now() - at > 48 * 3600000) { audit(`old Facebook post (${new Date(at).toISOString().slice(0, 10)})`, normPost(po.text), `${po.author} | ${po.link}`); continue; }
           po.when = at ? ago(at) : 'tareekh maloom nahi, purani ho sakti hai';
           if (!at) j.tier = 'check';
         }
+        seen.add(same);
         hits.push({ src: src.name, title: po.author ? `Hiring post by ${po.author}` : 'Hiring post', url: po.link || src.url(),
           age: po.when || 'abhi', replies: null, budget: j.budget, umer: j.umer, company: '', loc: j.loc, tier: j.tier, gist: j.gist, email: j.email });
       }
