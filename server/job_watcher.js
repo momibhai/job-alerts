@@ -126,24 +126,39 @@ async function scanLinkedIn(seen) {
   const queries = Array.from({ length: n }, (_, i) => LI_QUERIES[(liStart + i) % LI_QUERIES.length]);
   liStart = (liStart + n) % LI_QUERIES.length;
   const checkJob = async (job) => {
-    const { id, title, company, loc, when } = job;
-    const dup = `lij:${company}|${title}`.toLowerCase();        // same job posted once per country
-    if (seen.has(dup)) return;
+    const { id, when } = job;
+    if (job.title && seen.has(`lij:${job.company}|${job.title}`.toLowerCase())) return;   // same job posted once per country
     let desc = '';
     if (!limited) {
       await sleep(4000);
       try {
         const d = await fetch(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${id}`, { headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' } });
         if (d.status === 429) { limited = true; liLast = Date.now() + 2 * 3600000; log('LinkedIn Jobs 429: pausing public job search for 2 hours'); }
-        else if (d.ok) desc = strip(((await d.text()).match(/show-more-less-html__markup[^>]*>([\s\S]*?)<\/div>/) || [])[1]);
+        else if (d.ok) {
+          const html = await d.text();
+          desc = strip((html.match(/show-more-less-html__markup[^>]*>([\s\S]*?)<\/div>/) || [])[1]);
+          if (!job.title) {                                    // job from a Gmail alert: title, company and place come from the job page
+            job.title = strip((html.match(/top-card-layout__title[^>]*>([\s\S]*?)<\/h2>/) || [])[1]);
+            job.company = strip((html.match(/topcard__org-name-link[^>]*>([\s\S]*?)<\/a>/) || [])[1]);
+            job.loc = strip((html.match(/topcard__flavor--bullet[^>]*>([\s\S]*?)<\/span>/) || [])[1]);
+          }
+        }
       } catch {}
     }
+    const { title, company, loc } = job;
+    const dup = `lij:${company}|${title}`.toLowerCase();
     const url = `https://www.linkedin.com/jobs/view/${id}/`;
     if (!desc) {                                               // remote/country rules can't be checked yet: try again later, don't alert blind
       if (!limited) job.tries++;
       if (job.tries < 4 && Date.now() - job.at < 36 * 3600000) pending.jobs.push(job);
-      else log(`skipped (description never opened): ${title} | ${company} | ${loc} | ${url}`);
+      else log(`skipped (description never opened): ${title || id} | ${company} | ${loc} | ${url}`);
       return;
+    }
+    if (job.mail) {                                            // the search filters were not applied to alert jobs yet
+      if (seen.has(dup)) return;
+      if (!title || LI_NOISE.test(title) || NON_LATIN.test(title) || LI_NOISE.test(loc) || isRed(title) || OTHER_LANG.test(title) || !(LI_SKILL.test(title) || LI_SKILL.test(desc.slice(0, 800)))) {
+        log(`skipped (alert job, not Ali's kind of role): ${title} | ${company} | ${loc} | ${url}`); return;
+      }
     }
     const why = judgeJob(desc, loc);
     if (why) { log(`skipped (${why}): ${title} | ${company} | ${loc} | ${url}`); return; }
@@ -493,6 +508,102 @@ async function scanBoards(seen) {
   return hits;
 }
 
+// ---------- Gmail (server half): LinkedIn job alerts and Facebook group emails go to the Gmail label JobAlerts (out of the inbox, no
+// notification) and are read here. No LinkedIn or Facebook login is needed for this. Login data: file .gmail in this folder
+// (GMAIL_USER=..., GMAIL_APP_PASSWORD=...), never in GitHub. Needs: npm install imapflow mailparser.
+const GMAIL_FILE = path.join(DIR, '.gmail');
+const GMAIL_LABEL = 'JobAlerts';
+const ACCOUNT_WARN = /restrict|suspend|disabled|locked|unusual activity|suspicious|temporarily (blocked|limited)|violat|community standards|appeal/i;
+let gmailLast = 0, gmailWarned = '';
+function gmailLogin() {
+  const env = process.env || {};
+  const v = { GMAIL_USER: env.GMAIL_USER || '', GMAIL_APP_PASSWORD: env.GMAIL_APP_PASSWORD || '' };
+  try {
+    for (const l of fs.readFileSync(GMAIL_FILE, 'utf8').split(/\r?\n/)) {
+      const m = l.match(/^\s*(GMAIL_USER|GMAIL_APP_PASSWORD)\s*=\s*(.+?)\s*$/);
+      if (m && !v[m[1]]) v[m[1]] = m[2];
+    }
+  } catch {}
+  return v.GMAIL_USER && v.GMAIL_APP_PASSWORD ? { user: v.GMAIL_USER, pass: v.GMAIL_APP_PASSWORD.replace(/\s+/g, '') } : null;
+}
+async function accountWarning(site, subject) {
+  log(`ACCOUNT WARNING from ${site}: ${subject}`);
+  await ring(`${site}: account warning`, subject);
+  try { await sendSelf(`⚠️ ${site} se account ke baare mein email aayi hai:\n${subject}\nGmail ke label ${GMAIL_LABEL} mein dekh lein.`); } catch {}
+}
+function fbMailPost(m) {                                     // Facebook group email -> { text, author, group, link }
+  const t = (m.text || '').replace(/\r/g, '');
+  const html = m.html || '';
+  const hit = t.match(/^\s*(.+?) posted (?:in (.+?)|an update.*)$/m);
+  let text = '';
+  const body = t.match(/posted in [^\n]+\n[^\n]*\n+([\s\S]*?)(?:\n\s*See more|\n\s*View on Facebook|$)/);
+  if (body) text = body[1].trim();
+  if (!text) text = (m.subject || '').replace(/^[^:]{1,120}:\s*/, '').replace(/^["\u201c\u200e]+|["\u201d\u200e]+$/g, '');
+  const ids = html.match(/groups(?:%2F|\/)(\d+)(?:%2F|\/)(?:permalink|posts)(?:%2F|\/)(\d+)/);
+  const gid = (html.match(/groups(?:%2F|\/)(\d+)/) || [])[1];
+  const link = ids ? `https://www.facebook.com/groups/${ids[1]}/posts/${ids[2]}/` : gid ? `https://www.facebook.com/groups/${gid}/` : '';
+  return { text: text.replace(/\s*(\.\.\.|\u2026)\s*$/, '').trim(), author: hit ? hit[1].trim() : '', group: hit && hit[2] ? hit[2].trim() : '', link, pid: ids ? ids[2] : '' };
+}
+async function scanGmail(seen) {
+  if (Date.now() - gmailLast < 3 * 60000) return [];
+  gmailLast = Date.now();
+  const auth = gmailLogin();
+  if (!auth) return [];
+  let ImapFlow, simpleParser;
+  try { ({ ImapFlow } = require('imapflow')); ({ simpleParser } = require('mailparser')); }
+  catch { if (gmailWarned !== 'modules') { gmailWarned = 'modules'; log('Gmail reader off: run "npm install" (imapflow, mailparser missing)'); } return []; }
+  const client = new ImapFlow({ host: 'imap.gmail.com', port: 993, secure: true, auth, logger: false });
+  client.on('error', () => {});
+  const hits = [];
+  try {
+    await client.connect();
+    const lock = await client.getMailboxLock(GMAIL_LABEL);
+    try {
+      const pre = `gm:${client.mailbox.uidValidity}:`;
+      const first = ![...seen].some((k) => k.startsWith('gm:'));   // first run: only remember what is already there
+      const uids = (await client.search({ since: new Date(Date.now() - 3 * 86400000) }, { uid: true })) || [];
+      for (const uid of uids.slice(-80)) {
+        if (seen.has(pre + uid)) continue;
+        seen.add(pre + uid);
+        if (first) continue;
+        const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
+        if (!msg || !msg.source) continue;
+        const m = await simpleParser(msg.source);
+        const from = ((m.from && m.from.text) || '').toLowerCase(), subject = m.subject || '';
+        const site = /linkedin\.com/.test(from) ? 'LinkedIn' : /facebook|meta/.test(from) ? 'Facebook' : '';
+        if (!site) continue;
+        if (ACCOUNT_WARN.test(subject) && !/job|hiring|posted/i.test(subject)) { await accountWarning(site, subject); continue; }
+        if (site === 'LinkedIn') {                             // job alert email: the jobs are checked like LinkedIn Jobs (description, remote, country)
+          const ids = [...new Set([...`${m.html || ''} ${m.text || ''}`.matchAll(/jobs\/view\/(\d{6,})/g)].map((x) => x[1]))];
+          for (const id of ids) {
+            if (seen.has(`li:${id}`)) continue;
+            seen.add(`li:${id}`);
+            pending.jobs.push({ id, title: '', company: '', loc: '', when: 'LinkedIn job alert', tries: 0, at: Date.now(), mail: true });
+          }
+          continue;
+        }
+        const po = fbMailPost(m);                              // Facebook group email: only the start of the post is in the email
+        if (!po.text || (po.pid && seen.has(`fbm:${po.pid}`))) continue;
+        if (po.pid) seen.add(`fbm:${po.pid}`);
+        const j = judgePost(po.text, `${po.author || po.group} | ${po.link || 'Facebook email'}`);
+        if (!j) continue;
+        const same = 'txt:' + normPost(po.text).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 160);
+        if (seen.has(same)) continue;
+        seen.add(same);
+        hits.push({ src: `Facebook group${po.group ? ' ' + po.group : ''} (email)`, title: po.author ? `Hiring post by ${po.author}` : 'Hiring post', url: po.link || 'https://www.facebook.com/groups/feed/',
+          age: m.date ? ago(m.date) : 'abhi', replies: null, budget: j.budget, umer: j.umer, company: '', loc: j.loc + ' (email mein post ka sirf shuru ka hissa hota hai)',
+          tier: j.tier === 'remote' ? 'remote' : 'check', gist: j.gist, email: j.email });
+      }
+    } finally { lock.release(); }
+    gmailWarned = '';
+  } catch (e) {
+    const why = e.authenticationFailed ? 'login failed (App Password?)' : (e.responseText || e.message || '').split('\n')[0];
+    if (gmailWarned !== why) { gmailWarned = why; log(`Gmail reader error: ${why}`); if (e.authenticationFailed) await ring('Gmail reader login fail', 'Server Gmail nahi parh pa raha: App Password check karein.'); }
+  }
+  try { await client.logout(); } catch {}
+  return hits;
+}
+
 async function scan(seen, firstRun) {
   const hits = [];
   for (const s of SOURCES) {
@@ -733,7 +844,8 @@ async function main() {
       MAX_AGE = Math.min(72, 6 + gapH);
       if (gapH > 1) log(`catching up after ${gapH.toFixed(1)} h offline`);
       const pub = PART === 'all' || PART === 'public', soc = PART === 'all' || PART === 'social';   // none = nothing runs here
-      const hits = [...(pub ? await scan(seen, first) : []), ...(pub ? await scanLinkedIn(seen) : []), ...(soc ? await scanSocial(seen) : []), ...(pub ? await scanBoards(seen) : [])];
+      const mailHits = pub ? await scanGmail(seen) : [];
+      const hits = [...(pub ? await scan(seen, first) : []), ...mailHits, ...(pub ? await scanLinkedIn(seen) : []), ...(soc ? await scanSocial(seen) : []), ...(pub ? await scanBoards(seen) : [])];
       first = false;
       saveSeen(seen);
       if (st.day !== day()) Object.assign(st, { day: day(), checksToday: 0, alertsToday: 0 });
