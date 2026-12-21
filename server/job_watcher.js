@@ -48,7 +48,10 @@ const FB_PROFILE = path.join(DIR, '.fb_profile');
 const FB_GROUPS_FILE = path.join(DIR, 'leads', 'fb_groups.json');
 const SOCIAL_EVERY_MS = 60 * 1000;   // LinkedIn/Facebook posts: every 3 min (Ali wants to be first)
 const LI_POST_QUERIES = ['hiring n8n', 'looking for AI automation freelancer', 'hiring gohighlevel remote', 'looking for voice AI agent developer', 'hiring AI automation specialist remote', 'hiring automation freelancer make zapier', 'need n8n expert'];   // short and specific: broad ones ("hiring AI automation") fill up with noise in 10 minutes, long OR ones find nothing
-const FB_SEARCHES = ['hiring n8n', 'hiring gohighlevel', 'looking for AI automation expert', 'hiring voice AI agent', 'need n8n developer', 'hiring AI automation remote'];
+const FB_SEARCHES = ['hiring n8n', 'hiring gohighlevel', 'looking for AI automation expert', 'hiring voice AI agent', 'need n8n developer', 'hiring AI automation remote',
+  // 22 Dec 2026: posts by single people that a hiring-only search missed ("Looking for an AI Expert!")
+  'looking for AI expert', 'looking for AI specialist', 'need AI automation', 'looking for automation expert', 'need help with n8n', 'make.com expert needed',
+  'zapier expert needed', 'AI agent developer needed', 'chatbot developer needed', 'looking for GHL expert', 'need AI developer', 'n8n workflow help'];
 const HIRE_POST = /hiring|we'?re looking for|we are looking for|looking for (an?|someone|a skilled|experienced)|need (an?|someone)|seeking (an?|experienced|ai|n8n|help)\b|job opening|open (role|position)|send (your |me )?(cv|resume)|dm me|apply (now|here|via|through)|budget/i;
 const SELF_PROMO = /open to work|open to (new |remote )+(positions|roles|opportunit)|if you'?re hiring|(seeking|looking for) (a |an |my |new |exciting )*(new )?(job|role|position|opportunit)|#opentowork|i'?m (an? )?(available|freelancer)|hire me|my services|available for (new )?(projects|work)|\bi build\b|\bi help (businesses|companies|agencies)|dm me for (a )?(free|quote)|book a call with me/i;
 const REMOTE = /\bremote\b|work from (home|anywhere)|\bwfh\b|anywhere in the world|worldwide|fully distributed|freelance|contract(or)?\b|project[- ]based|part[- ]time/i;
@@ -240,6 +243,8 @@ function audit(why, text, where) {
 }
 // Returns null (not for Ali) or the alert. tier: remote = sure, project = freelance work, check = hiring but remote not written (quiet, no ring).
 const SENT_TEXT = new Map();
+// 22 Dec 2026: people asking for help with their automation are possible clients too (Ali wants them)
+const P_HELP = /\b(can|could) (any ?one|someone|somebody|anybody) (please )?(help|fix|build|set ?up)\b|\bneed (some )?(urgent |paid )?help (with|setting|building|fixing|on)\b|\blooking for (some )?(paid )?help (with|on|setting)\b|\bwho can (help|fix|build)\b|\bwilling to pay\b|\bwill pay\b/i;
 function judgePost(raw, where = '') {
   const full = normPost(raw), body = noTags(full).replace(/\b(engineer|developer|expert|specialist|freelancer)( or |\s?\/\s?)interns?\b/gi, '$1'), head = body.slice(0, 250);
   if (P_CHAT.test(full)) return null;
@@ -248,11 +253,12 @@ function judgePost(raw, where = '') {
   const bot = full.match(/^#?hiring (.{3,100}?) Apply here/i);       // job-board bots: the title alone decides
   if (bot && (!P_SKILL.test(bot[1]) || LI_NOISE.test(bot[1]))) return no('bot title');
   if (!P_SKILL.test(body)) return null;
-  if (!P_HIRE.test(body)) return no('no hiring words');
+  const help = !P_HIRE.test(body) && P_HELP.test(body.slice(0, 500));
+  if (!P_HIRE.test(body) && !help) return no('no hiring words');
   if (P_NOT_HIRE.test(body.slice(0, 400))) return no('talks about hiring');
   if (P_CONTENT.test(body)) return no('content, not a job');
   const near = [...body.matchAll(new RegExp(P_HIRE.source, 'gi'))].some((m) => P_SKILL.test(body.slice(Math.max(0, m.index - 60), m.index + 160))) || (P_HIRE.test(body.slice(0, 200)) && P_LIST.test(body));
-  if (!near) return no('skill far from role');
+  if (!near && !help) return no('skill far from role');
   if (/#?open ?to ?work|currently open to|i'?m (officially |actively )?looking for my/i.test(full)) return no('job seeker');
   // 21 Dec 2026: people asking for a job ("I am looking for a respectable desk job", "if there is job opportunity")
   if (/\blooking for (an? )?([\w&\/-]+ ){0,4}(job|employment)\b(?! (post|opening|offer|description|board))|\bif there is (an? |any )?job opportunit/i.test(body.slice(0, 400))) return no('job seeker');
@@ -271,6 +277,7 @@ function judgePost(raw, where = '') {
   const dupKey = body.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 200);   // the same post shared in several groups: alert only once in 3 days
   if (where && dupKey.length > 60) { const t0 = SENT_TEXT.get(dupKey); if (t0 && Date.now() - t0 < 72 * 3600000) return no('same text already sent'); }
   const ok = (x) => { if (where && dupKey.length > 60) SENT_TEXT.set(dupKey, Date.now()); audit(`SENT ${x.tier}`, full, where); return x; };
+  if (help && !ONSITE.test(body)) return ok({ ...out, tier: 'check', loc: 'Madad maang rahe hain: shayad client ban jaye' });
   if (JOB_REMOTE.test(body) || (JOB_REMOTE.test(tagWords(full)) && !ONSITE.test(body))) return ok(out);
   if (P_PROJECT.test(body) && !P_OFFICE.test(body)) return ok({ ...out, tier: 'project', loc: 'Project: remote likha nahi, pehle pooch lein' });
   if (ONSITE.test(body) || /work from office|in[- ]?office/i.test(body)) return skip('on-site');
@@ -362,7 +369,7 @@ const SOCIAL_SOURCES = [
   { pf: 'li', name: 'LinkedIn feed', url: () => 'https://www.linkedin.com/feed/?sortBy=RECENT' },
   { pf: 'fb', name: 'Facebook groups/search', url: fbRotateUrl },
   { pf: 'li', name: 'LinkedIn hiring search', url: liSearchUrl },
-  { pf: 'fb', name: 'Facebook groups feed', url: () => 'https://www.facebook.com/groups/feed/' },
+  { pf: 'fb', name: 'Facebook groups/search', url: fbRotateUrl },   // 22 Dec 2026: was a 2nd groups-feed visit; searches find more (same number of visits)
   { pf: 'li', name: 'LinkedIn hiring search', url: liSearchUrl },
   { pf: 'fb', name: 'Facebook feed (recent)', url: () => 'https://www.facebook.com/?sk=h_chr' },
 ];
