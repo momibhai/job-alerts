@@ -368,7 +368,7 @@ const SOCIAL_SOURCES = [
   { pf: 'fb', name: 'Facebook groups feed', url: () => 'https://www.facebook.com/groups/feed/' },
   { pf: 'li', name: 'LinkedIn feed', url: () => 'https://www.linkedin.com/feed/?sortBy=RECENT' },
   { pf: 'fb', name: 'Facebook groups/search', url: fbRotateUrl },
-  { pf: 'li', name: 'LinkedIn hiring search', url: liSearchUrl },
+  { pf: 'li', name: 'LinkedIn feed', url: () => 'https://www.linkedin.com/feed/?sortBy=RECENT' },   // 22 Dec 2026: was a 3rd hiring search. 3 searches per 8 visits (~140 a day) made LinkedIn pause search on the account
   { pf: 'fb', name: 'Facebook groups/search', url: fbRotateUrl },   // 22 Dec 2026: was a 2nd groups-feed visit; searches find more (same number of visits)
   { pf: 'li', name: 'LinkedIn hiring search', url: liSearchUrl },
   { pf: 'fb', name: 'Facebook feed (recent)', url: () => 'https://www.facebook.com/?sk=h_chr' },
@@ -389,6 +389,11 @@ async function selfCheck() {
 }
 const LOGIN_WALL = /new to linkedin\? join now|sign in with email|log in to facebook|create new account/i;
 const emptyLogged = {};
+// 22 Dec 2026: LinkedIn can pause only the search for an account ("unusual search traffic"). Feed still works, so stop only the searches
+// for 24 hours (saved in a file so a restart does not search again) and tell Ali once.
+const LI_SEARCH_PAUSED = /unusual search traffic|search activity on your account has been paused/i;
+const SEARCH_PAUSE_FILE = path.join(DIR, 'leads', 'li_search_pause.json');
+const searchPausedUntil = () => { try { return JSON.parse(fs.readFileSync(SEARCH_PAUSE_FILE, 'utf8')).until || 0; } catch { return 0; } };
 const BLOCK_TEXT = /unusual activity|security check|temporarily (blocked|restricted)|you'?re temporarily|verify (it'?s|you are) (you|human)|we limit how often|suspicious activity|confirm (it'?s|that it'?s) you|let'?s do a quick security check/i;
 async function scanSocial(seen) {
   if (Date.now() < socialNext) return [];
@@ -398,6 +403,7 @@ async function scanSocial(seen) {
     const src = SOCIAL_SOURCES[socialIdx++ % SOCIAL_SOURCES.length];
     const prof = src.pf === 'li' ? LI_PROFILE : FB_PROFILE;
     if (paused[src.pf] > Date.now() || !fs.existsSync(prof) || stopped()[src.pf]) continue;
+    if (src.url === liSearchUrl && searchPausedUntil() > Date.now()) continue;
     return await visitSocial(src, prof, seen);
   }
   return [];
@@ -437,6 +443,14 @@ async function visitSocial(src, prof, seen) {
       if (/\/login|authwall|signup/.test(url)) { if (server) await stopSite(src.pf, 'logout'); else await warnLogin(site); return; }
       await p.waitForTimeout(3500 + Math.random() * 2000);
       const body = (await p.locator('body').innerText().catch(() => '')).slice(0, 4000);
+      if (src.url === liSearchUrl && LI_SEARCH_PAUSED.test(body)) {
+        const until = Date.now() + 24 * 3600000;
+        fs.writeFileSync(SEARCH_PAUSE_FILE, JSON.stringify({ until, seen: new Date().toISOString() }));
+        log('LinkedIn SEARCH PAUSED by LinkedIn (unusual search traffic): no LinkedIn searches for 24 hours, feed goes on');
+        await ring('LinkedIn ne search rok di', 'LinkedIn ne account par search kuch der ke liye rok di hai (unusual search traffic). Watcher 24 ghante search nahi karega, sirf feed parhega. Account safe hai.');
+        try { await sendSelf('⚠️ LinkedIn ne aapke account par *search* kuch der ke liye rok di hai ("unusual search traffic"). Watcher ab 24 ghante LinkedIn search nahi karega, sirf feed parhega. Login aur account theek hain.'); } catch {}
+        return;
+      }
       if (/checkpoint|challenge|captcha/.test(url) || BLOCK_TEXT.test(body)) {
         if (server) { await stopSite(src.pf, 'security check'); return; }
         paused[src.pf] = Date.now() + 6 * 3600000;
