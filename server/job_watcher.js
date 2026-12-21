@@ -535,28 +535,16 @@ async function scanBoards(seen) {
     for (const j of (await getJSON('https://remoteok.com/api')).slice(1))
       jobs.push({ src: 'Remote OK', id: j.id, title: j.position, company: j.company, url: j.url, at: new Date(j.date).getTime(), desc: strip(j.description), open: !j.location || /worldwide|anywhere|^remote$|pakistan/i.test(j.location) });
   } catch (e) { log(`feed error Remote OK: ${e.message}`); }
-  // 22 Dec 2026: Freelancer.com public project search (no login). Projects are freelance work; posted in the last 24 h only.
-  for (const q of ['n8n', 'gohighlevel', 'zapier', 'make.com', 'ai automation', 'ai agent', 'voice ai', 'chatbot', 'whatsapp automation']) {
-    try {
-      const res = (await getJSON(`https://www.freelancer.com/api/projects/0.1/projects/active/?query=${encodeURIComponent(q)}&limit=20&full_description=true&compact=true&sort_field=time_submitted`)).result || {};
-      for (const j of res.projects || []) {
-        const b = j.budget || {}, cur = (j.currency || {}).code || '';
-        jobs.push({ src: 'Freelancer.com', id: j.id, title: j.title, company: b.maximum ? `Budget ${b.minimum || ''}-${b.maximum} ${cur}${j.type === 'hourly' ? '/hr' : ''}` : '', url: `https://www.freelancer.com/projects/${j.seo_url}`,
-          at: (j.time_submitted || 0) * 1000, desc: strip(j.description || j.preview_description || ''), open: true, project: true });
-      }
-    } catch (e) { log(`feed error Freelancer.com (${q}): ${e.message}`); }
-    await sleep(2000);
-  }
   const hits = [];
   for (const j of jobs) {
     const key = `jb:${j.src}:${j.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const title = strip(j.title);
-    if (!j.open || Date.now() - j.at > (j.project ? 24 : 48) * 3600000 || !(LI_SKILL.test(title) || (j.project && LI_SKILL.test(j.desc.slice(0, 300)))) || LI_NOISE.test(title) || NON_LATIN.test(title)) continue;
+    if (!j.open || Date.now() - j.at > 48 * 3600000 || !LI_SKILL.test(title) || LI_NOISE.test(title) || NON_LATIN.test(title)) continue;
     const why = judgeJob(j.desc, 'Remote');
     if (why) { log(`skipped (${why}): ${title} | ${j.company} | ${j.url}`); continue; }
-    hits.push({ src: j.src, title, url: j.url, age: ago(j.at), replies: null, budget: (j.desc.match(BUDGET) || [''])[0], umer: ENGLISH.test(j.desc), company: j.company, loc: j.project ? 'Freelance project: Freelancer.com par bid karein' : 'Remote', ...(j.project ? { tier: 'project' } : {}), gist: j.desc.slice(0, 300), email: (j.desc.match(EMAIL) || [''])[0] });
+    hits.push({ src: j.src, title, url: j.url, age: ago(j.at), replies: null, budget: (j.desc.match(BUDGET) || [''])[0], umer: ENGLISH.test(j.desc), company: j.company, loc: 'Remote', gist: j.desc.slice(0, 300), email: (j.desc.match(EMAIL) || [''])[0] });
   }
   return hits;
 }
