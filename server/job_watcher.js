@@ -491,33 +491,6 @@ async function visitSocial(src, prof, seen) {
 }
 
 // ---------- job boards with official public APIs (no login, no block risk). Himalayas caches about 1 h, so once an hour is enough.
-// ---------- Reddit (22 Dec 2026): public JSON, no login. Reddit answers 403 to the server's data-centre IP, so this runs on the laptop (part social).
-// One subreddit every ~2 min, each about every 20 min. r/forhire and r/slavelabour: only [Hiring]/[Task] posts.
-const REDDIT_SUBS = ['forhire', 'n8n', 'automation', 'zapier', 'gohighlevel', 'AI_Agents', 'nocode', 'hireaprogrammer', 'slavelabour', 'Make'];
-let redditNext = 0, redditIdx = 0, redditFirst = true;
-async function scanReddit(seen) {
-  if (Date.now() < redditNext) return [];
-  redditNext = Date.now() + 110000 + Math.random() * 30000;
-  const sub = REDDIT_SUBS[redditIdx++ % REDDIT_SUBS.length], hits = [];
-  try {
-    const kids = ((await getJSON(`https://www.reddit.com/r/${sub}/new.json?limit=25&raw_json=1`)).data || {}).children || [];
-    for (const { data: d } of kids) {
-      const key = `rd:${d.id}`;
-      if (!d || seen.has(key)) continue;
-      seen.add(key);
-      if (redditFirst && redditIdx <= REDDIT_SUBS.length) continue;       // first round only remembers what is already there
-      const at = d.created_utc * 1000, title = d.title || '', flair = d.link_flair_text || '';
-      if (Date.now() - at > 24 * 3600000) continue;
-      if (/^(forhire|slavelabour|hireaprogrammer)$/i.test(sub) && !/\[(hiring|task)\]|^hiring/i.test(`${title} ${flair}`)) continue;
-      const url = `https://www.reddit.com${d.permalink}`;
-      const j = judgePost(`${title}. ${(d.selftext || '').slice(0, 3000)}`, `Reddit r/${sub} | ${url}`);
-      if (!j) continue;
-      hits.push({ src: `Reddit r/${sub}`, title, url, age: ago(at), replies: d.num_comments, budget: j.budget, umer: j.umer, company: '', loc: j.loc, tier: j.tier, gist: j.gist, email: j.email });
-    }
-  } catch (e) { log(`Reddit r/${sub} error: ${e.message.split('\n')[0]}`); }
-  if (redditIdx >= REDDIT_SUBS.length) redditFirst = false;
-  return hits;
-}
 const BOARD_QUERIES = ['n8n', 'gohighlevel', 'ai automation', 'voice ai agent', 'zapier'];
 let boardLast = 0;
 async function scanBoards(seen) {
@@ -895,7 +868,7 @@ async function main() {
       if (gapH > 1) log(`catching up after ${gapH.toFixed(1)} h offline`);
       const pub = PART === 'all' || PART === 'public', soc = PART === 'all' || PART === 'social';   // none = nothing runs here
       const mailHits = pub ? await scanGmail(seen) : [];
-      const hits = [...(pub ? await scan(seen, first) : []), ...mailHits, ...(pub ? await scanLinkedIn(seen) : []), ...(soc ? await scanSocial(seen) : []), ...(soc && process.platform === 'win32' ? await scanReddit(seen) : []), ...(pub ? await scanBoards(seen) : [])];
+      const hits = [...(pub ? await scan(seen, first) : []), ...mailHits, ...(pub ? await scanLinkedIn(seen) : []), ...(soc ? await scanSocial(seen) : []), ...(pub ? await scanBoards(seen) : [])];
       first = false;
       saveSeen(seen);
       if (st.day !== day()) Object.assign(st, { day: day(), checksToday: 0, alertsToday: 0 });
