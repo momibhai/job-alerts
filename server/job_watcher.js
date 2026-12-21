@@ -394,6 +394,11 @@ const emptyLogged = {};
 const LI_SEARCH_PAUSED = /unusual search traffic|search activity on your account has been paused/i;
 const SEARCH_PAUSE_FILE = path.join(DIR, 'leads', 'li_search_pause.json');
 const searchPausedUntil = () => { try { return JSON.parse(fs.readFileSync(SEARCH_PAUSE_FILE, 'utf8')).until || 0; } catch { return 0; } };
+// 22 Dec 2026: right after the search pause the feed also showed "Something went wrong. We're having issues loading this page".
+// Then LinkedIn is limiting the account: stop ALL LinkedIn visits for 12 hours (saved in a file) so it can cool down.
+const LI_LIMITED = /something went wrong[\s\S]{0,40}having issues loading this page/i;
+const LI_REST_FILE = path.join(DIR, 'leads', 'li_rest.json');
+const liRestUntil = () => { try { return JSON.parse(fs.readFileSync(LI_REST_FILE, 'utf8')).until || 0; } catch { return 0; } };
 const BLOCK_TEXT = /unusual activity|security check|temporarily (blocked|restricted)|you'?re temporarily|verify (it'?s|you are) (you|human)|we limit how often|suspicious activity|confirm (it'?s|that it'?s) you|let'?s do a quick security check/i;
 async function scanSocial(seen) {
   if (Date.now() < socialNext) return [];
@@ -404,6 +409,7 @@ async function scanSocial(seen) {
     const prof = src.pf === 'li' ? LI_PROFILE : FB_PROFILE;
     if (paused[src.pf] > Date.now() || !fs.existsSync(prof) || stopped()[src.pf]) continue;
     if (src.url === liSearchUrl && searchPausedUntil() > Date.now()) continue;
+    if (src.pf === 'li' && liRestUntil() > Date.now()) continue;
     return await visitSocial(src, prof, seen);
   }
   return [];
@@ -449,6 +455,13 @@ async function visitSocial(src, prof, seen) {
         log('LinkedIn SEARCH PAUSED by LinkedIn (unusual search traffic): no LinkedIn searches for 24 hours, feed goes on');
         await ring('LinkedIn ne search rok di', 'LinkedIn ne account par search kuch der ke liye rok di hai (unusual search traffic). Watcher 24 ghante search nahi karega, sirf feed parhega. Account safe hai.');
         try { await sendSelf('⚠️ LinkedIn ne aapke account par *search* kuch der ke liye rok di hai ("unusual search traffic"). Watcher ab 24 ghante LinkedIn search nahi karega, sirf feed parhega. Login aur account theek hain.'); } catch {}
+        return;
+      }
+      if (src.pf === 'li' && LI_LIMITED.test(body)) {
+        const again = fs.existsSync(LI_REST_FILE);
+        fs.writeFileSync(LI_REST_FILE, JSON.stringify({ until: Date.now() + 12 * 3600000, seen: new Date().toISOString() }));
+        log('LinkedIn page would not load ("Something went wrong"): no LinkedIn visits for 12 hours so the account can cool down');
+        if (!again) { try { await sendSelf('⚠️ LinkedIn pages load nahi ho rahe ("Something went wrong"). Account ko aaram dene ke liye watcher 12 ghante LinkedIn nahi kholega, phir khud shuru karega.'); } catch {} }
         return;
       }
       if (/checkpoint|challenge|captcha/.test(url) || BLOCK_TEXT.test(body)) {
