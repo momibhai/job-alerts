@@ -320,7 +320,7 @@ function LI_EXTRACT() {
       if (b.charCodeAt(0) === 18) kind = 'ugcPost';
       id = String(v); ageH = (Date.now() - Number(v >> 22n)) / 3600000;
     } catch {}
-    if (!/^\d{18,20}$/.test(id) || out[id] || ageH > 36) continue;
+    if (!/^\d{18,20}$/.test(id) || out[id] || ageH > 24) continue;
     const text = (el.innerText || '').replace(/^\s*Feed post\s*/, '');
     if (/\bPromoted\b/.test(text.slice(0, 300))) continue;
     const msg = el.querySelector('[data-testid="expandable-text-box"]');
@@ -477,7 +477,7 @@ async function visitSocial(src, prof, seen) {
         if (seen.has(same)) { audit('same text already sent', normPost(po.text), `${po.author} | ${po.link}`); continue; }
         if (src.pf === 'fb') {                                 // Facebook brings old posts back after a comment: check the real date
           const at = /\/posts\/\d+/.test(po.link) ? await fbDate(p, po.link) : 0;
-          if (at && Date.now() - at > 48 * 3600000) { audit(`old Facebook post (${new Date(at).toISOString().slice(0, 10)})`, normPost(po.text), `${po.author} | ${po.link}`); continue; }
+          if (at && Date.now() - at > 24 * 3600000) { audit(`old Facebook post (${new Date(at).toISOString().slice(0, 10)})`, normPost(po.text), `${po.author} | ${po.link}`); continue; }
           po.when = at ? ago(at) : 'tareekh maloom nahi, purani ho sakti hai';
           if (!at) j.tier = 'check';
         }
