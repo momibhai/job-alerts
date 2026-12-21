@@ -239,6 +239,7 @@ function audit(why, text, where) {
   } catch {}
 }
 // Returns null (not for Ali) or the alert. tier: remote = sure, project = freelance work, check = hiring but remote not written (quiet, no ring).
+const SENT_TEXT = new Map();
 function judgePost(raw, where = '') {
   const full = normPost(raw), body = noTags(full).replace(/\b(engineer|developer|expert|specialist|freelancer)( or |\s?\/\s?)interns?\b/gi, '$1'), head = body.slice(0, 250);
   if (P_CHAT.test(full)) return null;
@@ -253,6 +254,10 @@ function judgePost(raw, where = '') {
   const near = [...body.matchAll(new RegExp(P_HIRE.source, 'gi'))].some((m) => P_SKILL.test(body.slice(Math.max(0, m.index - 60), m.index + 160))) || (P_HIRE.test(body.slice(0, 200)) && P_LIST.test(body));
   if (!near) return no('skill far from role');
   if (/#?open ?to ?work|currently open to|i'?m (officially |actively )?looking for my/i.test(full)) return no('job seeker');
+  // 21 Dec 2026: people asking for a job ("I am looking for a respectable desk job", "if there is job opportunity")
+  if (/\blooking for (an? )?([\w&\/-]+ ){0,4}(job|employment)\b(?! (post|opening|offer|description|board))|\bif there is (an? |any )?job opportunit/i.test(body.slice(0, 400))) return no('job seeker');
+  // 21 Dec 2026: adverts that open with a question ("Looking for a reliable GHL specialist for your business?") or recommend someone
+  if (/^\W*(ai content\W*)?(are you )?looking for (an? )?(?![^.?!]{0,100}\b(role|job|position|opportunit\w*|gig|work)\b)[^.?!]{3,100}\?|\bi'?ve had the pleasure of working with|\bget professional [\w ]{0,30}(support|help|services?)\b/i.test(body.slice(0, 400))) return no('self-promotion');
   if (SELF_PROMO.test(body.slice(0, 300)) || P_PROMO.test(body)) return no('self-promotion');
   if (isRed(body)) return no('red flag');
   if (OTHER_LANG.test(body)) return no('other language');
@@ -263,7 +268,9 @@ function judgePost(raw, where = '') {
   if (LI_NOISE.test(role) || P_ROLE.test(role) || P_NOISE.test(head)) return no('other role');      // the role itself is not Ali's kind of work
   if (POST_RESTRICT.test(body) || POST_RESTRICT.test(where.split(' | ')[0]) || P_LAND2.test(body) || JOB_RESTRICT.test(body) || P_VISA.test(full)) return skip('country restricted');
   const out = { gist: full.slice(0, 450), budget: (body.match(BUDGET) || [''])[0], email: (full.match(EMAIL) || [''])[0].replace(/\.$/, ''), umer: ENGLISH.test(body), loc: 'Remote', tier: 'remote' };
-  const ok = (x) => { audit(`SENT ${x.tier}`, full, where); return x; };
+  const dupKey = body.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 200);   // the same post shared in several groups: alert only once in 3 days
+  if (where && dupKey.length > 60) { const t0 = SENT_TEXT.get(dupKey); if (t0 && Date.now() - t0 < 72 * 3600000) return no('same text already sent'); }
+  const ok = (x) => { if (where && dupKey.length > 60) SENT_TEXT.set(dupKey, Date.now()); audit(`SENT ${x.tier}`, full, where); return x; };
   if (JOB_REMOTE.test(body) || (JOB_REMOTE.test(tagWords(full)) && !ONSITE.test(body))) return ok(out);
   if (P_PROJECT.test(body) && !P_OFFICE.test(body)) return ok({ ...out, tier: 'project', loc: 'Project: remote likha nahi, pehle pooch lein' });
   if (ONSITE.test(body) || /work from office|in[- ]?office/i.test(body)) return skip('on-site');
