@@ -448,7 +448,7 @@ async function visitSocial(src, prof, seen) {
       const server = process.platform !== 'win32';
       if (/\/login|authwall|signup/.test(url)) { if (server) await stopSite(src.pf, 'logout'); else await warnLogin(site); return; }
       await p.waitForTimeout(3500 + Math.random() * 2000);
-      const body = (await p.locator('body').innerText().catch(() => '')).slice(0, 4000);
+      let body = (await p.locator('body').innerText().catch(() => '')).slice(0, 4000);
       if (src.url === liSearchUrl && LI_SEARCH_PAUSED.test(body)) {
         const until = Date.now() + 24 * 3600000;
         fs.writeFileSync(SEARCH_PAUSE_FILE, JSON.stringify({ until, seen: new Date().toISOString() }));
@@ -457,11 +457,16 @@ async function visitSocial(src, prof, seen) {
         try { await sendSelf('⚠️ LinkedIn ne aapke account par *search* kuch der ke liye rok di hai ("unusual search traffic"). Watcher ab 24 ghante LinkedIn search nahi karega, sirf feed parhega. Login aur account theek hain.'); } catch {}
         return;
       }
+      if (src.pf === 'li' && LI_LIMITED.test(body)) {         // 22 Dec 2026: often only a slow load. Try once more (like a person pressing "Try again") before resting
+        await p.waitForTimeout(10000 + Math.random() * 5000);
+        await p.getByRole('button', { name: /try again/i }).first().click({ timeout: 5000 }).catch(() => p.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}));
+        await p.waitForTimeout(6000 + Math.random() * 3000);
+        body = (await p.locator('body').innerText().catch(() => '')).slice(0, 4000);
+      }
       if (src.pf === 'li' && LI_LIMITED.test(body)) {
-        const again = fs.existsSync(LI_REST_FILE);
         fs.writeFileSync(LI_REST_FILE, JSON.stringify({ until: Date.now() + 12 * 3600000, seen: new Date().toISOString() }));
-        log('LinkedIn page would not load ("Something went wrong"): no LinkedIn visits for 12 hours so the account can cool down');
-        if (!again) { try { await sendSelf('⚠️ LinkedIn pages load nahi ho rahe ("Something went wrong"). Account ko aaram dene ke liye watcher 12 ghante LinkedIn nahi kholega, phir khud shuru karega.'); } catch {} }
+        log('LinkedIn page would not load ("Something went wrong", also after Try again): no LinkedIn visits for 12 hours so the account can cool down');
+        { try { await sendSelf('⚠️ LinkedIn pages load nahi ho rahe ("Something went wrong"). Account ko aaram dene ke liye watcher 12 ghante LinkedIn nahi kholega, phir khud shuru karega.'); } catch {} }
         return;
       }
       if (/checkpoint|challenge|captcha/.test(url) || BLOCK_TEXT.test(body)) {
