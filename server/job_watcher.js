@@ -53,7 +53,7 @@ const FB_SEARCHES = ['hiring n8n', 'hiring gohighlevel', 'looking for AI automat
   'looking for AI expert', 'looking for AI specialist', 'need AI automation', 'looking for automation expert', 'need help with n8n', 'make.com expert needed',
   'zapier expert needed', 'AI agent developer needed', 'chatbot developer needed', 'looking for GHL expert', 'need AI developer', 'n8n workflow help'];
 const HIRE_POST = /hiring|we'?re looking for|we are looking for|looking for (an?|someone|a skilled|experienced)|need (an?|someone)|seeking (an?|experienced|ai|n8n|help)\b|job opening|open (role|position)|send (your |me )?(cv|resume)|dm me|apply (now|here|via|through)|budget/i;
-const SELF_PROMO = /open to work|open to (new |remote )+(positions|roles|opportunit)|if you'?re hiring|(seeking|looking for) (a |an |my |new |exciting )*(new )?(job|role|position|opportunit)|#opentowork|i'?m (an? )?(available|freelancer)|hire me|my services|available for (new )?(projects|work)|\bi build\b|\bi help (businesses|companies|agencies)|dm me for (a )?(free|quote)|book a call with me/i;
+const SELF_PROMO = /open to work|open to (new |remote )+(positions|roles|opportunit)|if you'?re hiring|(seeking|looking for) (a |an |my |new |exciting )*(new )?(job|role|position|opportunit)|#opentowork|i'?m (an? )?(available|freelancer)|hire me|my services|available for (new )?(projects|work)|\bi build\b|\bi help (businesses|companies|agencies)|dm me for (a )?(free|quote)|book a call with me|here(?: is|'s) my (resume|cv|portfolio)\b|feel free to contact me for (any )?[\w ]{0,30}projects/i;
 const REMOTE = /\bremote\b|work from (home|anywhere)|\bwfh\b|anywhere in the world|worldwide|fully distributed|freelance|contract(or)?\b|project[- ]based|part[- ]time/i;
 const ONSITE = /on-?site|in[- ]office|hybrid|relocat|must be (based|located) in/i;
 const LANDS = "(us|usa|u\\.s\\.a?|united states|uk|united kingdom|canada|india|ireland|europe|eu|poland|germany|latam|latin america|philippines|australia|brazil|mexico|nigeria|egypt)";
@@ -469,7 +469,10 @@ async function visitSocial(src, prof, seen) {
         { try { await sendSelf('⚠️ LinkedIn pages load nahi ho rahe ("Something went wrong"). Account ko aaram dene ke liye watcher 12 ghante LinkedIn nahi kholega, phir khud shuru karega.'); } catch {} }
         return;
       }
-      if (/checkpoint|challenge|captcha/.test(url) || BLOCK_TEXT.test(body)) {
+      // 24 Dec 2026: a post in the feed that said e.g. "suspicious activity" stopped LinkedIn on the server for 14 hours although the login was fine.
+      // Words in the page text only count when the page is not a normal logged-in page (a real check page has no feed menu).
+      const normalPage = src.pf === 'li' ? /\bMessaging\b[\s\S]{0,80}\bNotifications\b/.test(body) : /\b(Marketplace|Groups|Notifications|Menu)\b[\s\S]{0,600}\b(Marketplace|Groups|Notifications|Menu)\b/.test(body) && body.length > 1500;
+      if (/checkpoint|challenge|captcha/.test(url) || (BLOCK_TEXT.test(body) && !normalPage)) {
         if (server) { await stopSite(src.pf, 'security check'); return; }
         paused[src.pf] = Date.now() + 6 * 3600000;
         log(`${site} SECURITY CHECK seen: pausing ${site} for 6 hours to keep the account safe`);
