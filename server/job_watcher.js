@@ -65,6 +65,8 @@ const SOURCES = [
   { name: 'n8n forum', base: 'https://community.n8n.io', feed: '/c/jobs/13/l/latest.json', maxReplies: 99 },
   { name: 'Make forum', base: 'https://community.make.com', feed: '/c/hire-a-pro/hire-help/74/l/latest.json', maxReplies: 10 },
   { name: 'Retell forum', base: 'https://community.retellai.com', feed: '/latest.json', maxReplies: 10, needHireTitle: true },
+  // 24 Dec 2026: Retell has its own job-posts category; posts there need no hire word in the title (same seen key, so no double alerts)
+  { name: 'Retell forum', base: 'https://community.retellai.com', feed: '/c/job-posts/42/l/latest.json', maxReplies: 10 },
 ];
 
 const HIRE = /\bhir(e|ing)\b|looking for|\bneed(ed)?\b|wanted|seeking|freelanc|contract|paid project|budget/i;
@@ -75,7 +77,7 @@ const OTHER_LANG = /(bahasa|spanish|español|german|deutsch|french|français|por
 const { exec } = require('child_process');
 const buzz = () => process.platform === 'win32' && exec(`powershell -NoProfile -WindowStyle Hidden -Command "$p=New-Object Media.SoundPlayer 'C:\\Windows\\Media\\Alarm01.wav'; 1..3 | % { $p.PlaySync() }"`);
 const SKILL = /n8n|make\.com|\bmake\b|zapier|gohighlevel|high ?level|\bghl\b|whatsapp|voice|vapi|retell|elevenlabs|\brag\b|chat ?bot|\bagent|\bai\b|automat|shopify|airtable|\bcrm\b|\bllm|openai|workflow|api integration/i;
-const RED = /commission[- ]?(only|based)|\bunpaid\b|equity only|no pay|(contact|message|msg|dm|text|reach|add|join|write|ping)[^.]{0,40}\btelegram|on telegram|telegram\s*(:|@|id\b|group|channel|handle|username)|\bt\.me\/|crypto|usdt|registration fee|pay (a|the) fee|training fee|send (a )?cheque/i;
+const RED = /commission[- ]?(only|based)|\bunpaid\b|equity only|no pay|(contact|message|msg|dm|text|reach|add|join|write|ping)[^.]{0,40}\btelegram|on telegram|telegram\s*(:|@|id\b|group|channel|handle|username)|\bt\.me\/|(paid|pay|payment|salary|compensation) (in|via|with) crypto|crypto (payments?|wallet|trading|signals?|invest\w*)|usdt|registration fee|pay (a|the) fee|training fee|send (a )?cheque/i;
 // Revenue/profit share with no guaranteed pay is commission work (17 Dec: Synvora alert). OK only when a real rate is also stated.
 const REVSHARE = /(revenue|profit)[- ]?(shar(e|ing)|split)/i;
 const PAID_RATE = /\/\s?hr\b|per hour|hourly rate|guaranteed|[$£€]\s?\d/i;
@@ -527,7 +529,7 @@ async function visitSocial(src, prof, seen) {
 
 // ---------- job boards with official public APIs (no login, no block risk). Himalayas caches about 1 h, so once an hour is enough.
 const BOARD_QUERIES = ['n8n', 'gohighlevel', 'ai automation', 'voice ai agent', 'zapier'];
-let boardLast = 0;
+let boardLast = 0, remotiveLast = 0;
 async function scanBoards(seen) {
   if (Date.now() - boardLast < 3600000) return [];
   boardLast = Date.now();
@@ -543,13 +545,28 @@ async function scanBoards(seen) {
     for (const j of (await getJSON('https://remoteok.com/api')).slice(1))
       jobs.push({ src: 'Remote OK', id: j.id, title: j.position, company: j.company, url: j.url, at: new Date(j.date).getTime(), desc: strip(j.description), open: !j.location || /worldwide|anywhere|^remote$|pakistan/i.test(j.location) });
   } catch (e) { log(`feed error Remote OK: ${e.message}`); }
+  // 24 Dec 2026: two more free public job APIs. Jobicy hourly; Remotive asks for max 4 calls a day (its jobs come 24 h late).
+  for (const tag of ['n8n', 'automation', 'zapier', 'ai-agent']) {
+    try {
+      for (const j of (await getJSON(`https://jobicy.com/api/v2/remote-jobs?count=50&tag=${tag}`)).jobs || [])
+        jobs.push({ src: 'Jobicy', id: j.id, title: j.jobTitle, company: j.companyName, url: j.url, at: new Date(j.pubDate).getTime(), desc: strip(j.jobDescription || j.jobExcerpt), open: !j.jobGeo || /anywhere|worldwide|pakistan|asia|apac|emea/i.test(j.jobGeo) });
+    } catch (e) { log(`feed error Jobicy (${tag}): ${e.message}`); }
+    await sleep(2000);
+  }
+  if (Date.now() - remotiveLast > 6 * 3600000) {
+    remotiveLast = Date.now();
+    try {
+      for (const j of (await getJSON('https://remotive.com/api/remote-jobs?search=automation&limit=100')).jobs || [])
+        jobs.push({ src: 'Remotive', id: j.id, title: j.title, company: j.company_name, url: j.url, at: new Date(j.publication_date + 'Z').getTime(), desc: strip(j.description), open: !j.candidate_required_location || /worldwide|anywhere|pakistan|asia|apac|emea/i.test(j.candidate_required_location) });
+    } catch (e) { log(`feed error Remotive: ${e.message}`); }
+  }
   const hits = [];
   for (const j of jobs) {
     const key = `jb:${j.src}:${j.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const title = strip(j.title);
-    if (!j.open || Date.now() - j.at > 48 * 3600000 || !LI_SKILL.test(title) || LI_NOISE.test(title) || NON_LATIN.test(title)) continue;
+    if (!j.open || Date.now() - j.at > (j.src === 'Remotive' ? 72 : 48) * 3600000 || !LI_SKILL.test(title) || LI_NOISE.test(title) || NON_LATIN.test(title)) continue;
     const why = judgeJob(j.desc, 'Remote');
     if (why) { log(`skipped (${why}): ${title} | ${j.company} | ${j.url}`); continue; }
     hits.push({ src: j.src, title, url: j.url, age: ago(j.at), replies: null, budget: (j.desc.match(BUDGET) || [''])[0], umer: ENGLISH.test(j.desc), company: j.company, loc: 'Remote', gist: j.desc.slice(0, 300), email: (j.desc.match(EMAIL) || [''])[0] });
